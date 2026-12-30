@@ -1,0 +1,153 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yanıtly: sor, paylaş, gör</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--a:#3a2fe0;--ink:#15123a;--bg:#efeefb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Instrument Sans',sans-serif}
+main,header,footer{max-width:680px;margin:auto;padding:16px}
+h1,h2,h3,.logo{font-family:'Bricolage Grotesque',sans-serif;line-height:1.05;margin:.3em 0}
+h1{font-size:clamp(2.6rem,11vw,4.6rem);font-weight:800;letter-spacing:-.03em}
+.logo{font-size:1.6rem;font-weight:800;color:var(--a);text-decoration:none}
+.card{background:#fff;border:2px solid var(--ink);border-radius:22px 22px 22px 4px;padding:18px;margin:16px 0;box-shadow:6px 6px 0 var(--a);overflow-wrap:anywhere}
+input,textarea,select{width:100%;font:inherit;padding:11px;margin:6px 0;border:1.5px solid #c9c6e8;border-radius:10px;background:#fff;color:var(--ink)}
+input[type=radio],input[type=checkbox]{width:auto;margin-right:8px;accent-color:var(--a)}
+button,.btn{font:600 1rem 'Instrument Sans',sans-serif;background:var(--a);color:#fff;border:0;border-radius:99px;padding:11px 20px;cursor:pointer;text-decoration:none;display:inline-block;margin:4px 4px 4px 0}
+.alt{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}:focus-visible{outline:3px solid #ff7a59}
+label{display:block}.bar{height:12px;background:var(--a);border-radius:9px}footer{font-size:.85rem;opacity:.7}
+</style></head><body>
+<header><a class="logo" href="/">Yanıtly</a></header><main id="app"></main>
+<footer><details><summary>Gizlilik</summary>Formlar ve cevaplar sitenin veritabanında saklanır. Formu oluşturan kişi ve site yöneticisi cevapları görebilir.</details></footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const URL_ = 'BURAYA_SUPABASE_URL', KEY_ = 'BURAYA_ANON_KEY';
+const app = document.getElementById('app'), $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const COLORS = ['#3a2fe0','#d6336c','#087f5b','#c2410c','#15123a'];
+const TYPES = {short:'Kısa yanıt',long:'Uzun yanıt',one:'Tek seçim',many:'Çoklu seçim',star:'Puan (1-5)',date:'Tarih'};
+const load = (k,d) => { try { return JSON.parse(localStorage[k]) ?? d } catch { return d } };
+const save = (k,v) => { try { localStorage[k] = JSON.stringify(v) } catch {} };
+const theme = i => document.documentElement.style.setProperty('--a', COLORS[i] || COLORS[0]);
+let db, D, adminPass, shown;
+const rpc = async (f,a) => { const {data,error} = await db.rpc(f,a); if (error) throw error; return data };
+const fail = e => { console.error(e); alert('İşlem tamamlanamadı, tekrar dene.') };
+const newQ = () => ({t:'short',q:'',req:true,o:''});
+const opts = q => q.o.split('\n').map(s => s.trim()).filter(Boolean);
+
+function home() {
+  D = load('draft', {title:'',descr:'',color:0,qs:[newQ()]}); 
+  app.innerHTML = `<h1>Sor.<br>Paylaş.<br>Gör.</h1><p>Üyelik yok. Formunu yap, linkini gruba at.</p><div class="card"><h3>Sonuç kodun var mı?</h3><input id="code" placeholder="Kodu yapıştır" autocomplete="off"><button onclick="openCode()">Sonuçları aç</button></div><div id="b"></div><div id="mine"></div>`;
+  builder();
+  const m = load('mine', []);
+  if (m.length) $('#mine').innerHTML = '<h2>Formların</h2>' + m.map(f => `<div class="card"><h3>${esc(f.title)}</h3><p>Sonuç kodu: ${f.id}-${f.key}</p><a class="btn" href="/r/${f.id}">Sonuçlar</a><a class="btn alt" href="/f/${f.id}">Formu aç</a></div>`).join('');
+}
+function builder() {
+  theme(D.color); save('draft', D);
+  $('#b').innerHTML = `<div class="card"><input placeholder="Form başlığı" maxlength="150" value="${esc(D.title)}" oninput="set('title',this.value)">
+  <textarea placeholder="Açıklama (isteğe bağlı)" oninput="set('descr',this.value)">${esc(D.descr)}</textarea>
+  ${COLORS.map((c,i) => `<button aria-label="Renk ${i+1}" style="background:${c};width:34px;height:34px;padding:0;${i==D.color?'outline:3px solid #ff7a59':''}" onclick="set('color',${i});builder()"></button>`).join('')}</div>` +
+  D.qs.map((q,i) => `<div class="card"><input placeholder="Soru ${i+1}" value="${esc(q.q)}" oninput="setQ(${i},'q',this.value)">
+  <select onchange="setQ(${i},'t',this.value);builder()">${Object.entries(TYPES).map(([k,v]) => `<option value="${k}" ${k==q.t?'selected':''}>${v}</option>`).join('')}</select>
+  ${q.t=='one'||q.t=='many' ? `<textarea placeholder="Her satıra bir seçenek" oninput="setQ(${i},'o',this.value)">${esc(q.o)}</textarea>` : ''}
+  <label><input type="checkbox" ${q.req?'checked':''} onchange="setQ(${i},'req',this.checked)">Zorunlu</label>
+  <button class="alt" onclick="move(${i},-1)">↑</button><button class="alt" onclick="move(${i},1)">↓</button><button class="alt" onclick="D.qs.splice(${i},1);builder()">Sil</button></div>`).join('') +
+  `<button class="alt" onclick="D.qs.push(newQ());builder()">Soru ekle</button><button id="pub" onclick="publish()">Formu yayınla</button>`;
+}
+function set(k,v) { D[k] = v; save('draft', D); if (k=='color') theme(v) }
+function setQ(i,k,v) { D.qs[i][k] = v; save('draft', D) }
+function move(i,d) { const j = i+d; if (D.qs[j]) { [D.qs[i],D.qs[j]] = [D.qs[j],D.qs[i]]; builder() } }
+async function publish() {
+  if (!D.title.trim() || !D.qs.length || D.qs.some(q => !q.q.trim() || ((q.t=='one'||q.t=='many') && opts(q).length<2)))
+    return alert('Başlık ve soruları doldur. Seçmeli sorulara en az 2 seçenek yaz.');
+  $('#pub').disabled = true;
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', key = Array.from(crypto.getRandomValues(new Uint8Array(20)), n => abc[n % abc.length]).join('');
+  try {
+    const id = await rpc('create_form', {p_title:D.title.trim(),p_desc:D.descr,p_color:D.color,p_q:D.qs,p_key:key});
+    save('mine', [{id,key,title:D.title}, ...load('mine', [])]); save('draft', null);
+    const link = location.origin + '/f/' + id;
+    app.innerHTML = `<div class="card"><h2>Formun yayında</h2><input readonly value="${link}"><button id="cp">Linki kopyala</button><a class="btn alt" href="https://wa.me/?text=${encodeURIComponent(link)}">WhatsApp'ta paylaş</a><div id="qr" style="margin:16px 0"></div><h3>Sonuç kodun</h3><p>Bunu kaydet. Sonuçları her cihazdan bununla açarsın. Kimseyle paylaşma.</p><input readonly value="${id}-${key}"><button id="cc">Kodu kopyala</button><a class="btn alt" href="/r/${id}">Sonuçlar</a></div>`;
+    $('#cp').onclick = () => navigator.clipboard.writeText(link).then(() => $('#cp').textContent = 'Kopyalandı');
+    $('#cc').onclick = () => navigator.clipboard.writeText(id+'-'+key).then(() => $('#cc').textContent = 'Kopyalandı');
+    new QRCode($('#qr'), {text:link,width:180,height:180});
+  } catch(e) { fail(e); $('#pub').disabled = false }
+}
+async function fill(id) {
+  const f = await rpc('get_form', {p_id:id});
+  if (!f) return app.innerHTML = '<h2>Bu form bulunamadı.</h2>';
+  theme(f.color);
+  app.innerHTML = `<div class="card"><h2>${esc(f.title)}</h2><p style="white-space:pre-wrap">${esc(f.descr)}</p></div><form>` +
+  f.questions.map((q,i) => {
+    const r = q.req ? 'required' : '';
+    const field = q.t=='long' ? `<textarea name="${i}" maxlength="3000" ${r}></textarea>`
+      : q.t=='one'||q.t=='many' ? opts(q).map(o => `<label><input type="${q.t=='one'?'radio':'checkbox'}" name="${i}" value="${esc(o)}" ${q.t=='one'?r:''}>${esc(o)}</label>`).join('')
+      : q.t=='star' ? [1,2,3,4,5].map(n => `<label style="display:inline-block;margin-right:14px"><input type="radio" name="${i}" value="${n}" ${r}>${n} ★</label>`).join('')
+      : `<input type="${q.t=='date'?'date':'text'}" name="${i}" maxlength="500" ${r}>`;
+    return `<div class="card"><h3>${esc(q.q)}${q.req?' *':''}</h3>${field}</div>`;
+  }).join('') + '<button>Gönder</button></form>';
+  $('form').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), a = f.questions.map((q,i) => fd.getAll(String(i)).join(', '));
+    if (f.questions.some((q,i) => q.req && !a[i].trim())) return alert('Zorunlu soruları doldur.');
+    const b = e.target.querySelector('button'); b.disabled = true;
+    try { await rpc('submit', {p_id:id,p_a:a}); app.innerHTML = '<div class="card"><h2>Cevabın gönderildi</h2><a class="btn" href="/">Sen de form oluştur</a></div>' }
+    catch(err) { fail(err); b.disabled = false }
+  };
+}
+function report(f) {
+  const n = f.responses.length;
+  return `<h2>${esc(f.title)}</h2><p>${n} cevap</p>` + (n ? f.questions.map((q,i) => {
+    const vals = f.responses.map(r => r.a[i]).filter(Boolean);
+    let body;
+    if (['one','many','star'].includes(q.t)) {
+      const list = q.t=='star' ? ['1','2','3','4','5'] : opts(q);
+      body = list.map(o => { const c = vals.filter(v => q.t=='many' ? v.split(', ').includes(o) : v==o).length;
+        return `<div>${esc(o)}: ${c}<div class="bar" style="width:${c/n*100}%"></div></div>` }).join('');
+    } else body = vals.map(v => `<p>${esc(v)}</p>`).join('');
+    return `<div class="card"><h3>${esc(q.q)}</h3>${body}</div>`;
+  }).join('') : '<p>Henüz cevap yok. Linki paylaş.</p>');
+}
+function csv(f) {
+  const cell = v => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g,'""') + '"' };
+  const rows = [['Tarih', ...f.questions.map(q => q.q)], ...f.responses.map(r => [new Date(r.at).toLocaleString('tr'), ...r.a])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\n')], {type:'text/csv'}));
+  a.download = 'yanitly.csv'; a.click();
+}
+async function show(id,key) {
+  const f = await rpc('results', {p_id:id,p_key:key});
+  if (!f) return false;
+  shown = f; theme(0);
+  app.innerHTML = report(f) + '<button onclick="csv(shown)">Excel için indir</button><button class="alt" id="ref">Yenile</button>';
+  $('#ref').onclick = () => show(id,key).catch(fail);
+  return true;
+}
+async function openCode() {
+  const c = $('#code').value.trim().toLowerCase(), i = c.indexOf('-');
+  try { if (i<1 || !await show(c.slice(0,i), c.slice(i+1))) alert('Kod hatalı. Tamamını yapıştırdığından emin ol.') }
+  catch(e) { fail(e) }
+}
+async function result(id) {
+  const m = load('mine', []).find(x => x.id == id);
+  if (m && await show(id, m.key)) return;
+  app.innerHTML = '<div class="card"><h2>Sonuç kodunu gir</h2><input id="code" autocomplete="off"><button onclick="openCode()">Sonuçları aç</button></div>';
+}
+function admin() {
+  app.innerHTML = '<div class="card"><h2>Yönetici girişi</h2><form><input type="password" placeholder="Şifre" required><button>Giriş yap</button></form></div>';
+  $('form').onsubmit = e => { e.preventDefault(); adminPass = $('input').value; panel() };
+}
+async function panel() {
+  try {
+    const all = shown = await rpc('admin_list', {p_pass:adminPass});
+    app.innerHTML = `<h1>Panel</h1><p>${all.length} form, ${all.reduce((s,f) => s+f.responses.length, 0)} cevap</p><input placeholder="Form ara" oninput="document.querySelectorAll('details.card').forEach(d=>d.hidden=!d.dataset.t.includes(this.value.toLocaleLowerCase('tr')))">` +
+    all.map((f,i) => `<details class="card" data-t="${esc(f.title.toLocaleLowerCase('tr'))}"><summary><b>${esc(f.title)}</b> (${f.responses.length} cevap, ${new Date(f.created_at).toLocaleDateString('tr')})</summary>${report(f)}<button onclick="csv(shown[${i}])">İndir</button><button class="alt" onclick="del('${f.id}')">Formu sil</button></details>`).join('');
+  } catch(e) { alert('Giriş yapılamadı. Şifreyi ve bağlantıyı kontrol et.') }
+}
+async function del(id) { if (confirm('Form ve cevapları kalıcı olarak silinsin mi?')) try { await rpc('admin_delete', {p_pass:adminPass,p_id:id}); panel() } catch(e) { fail(e) } }
+
+if (URL_.startsWith('BURAYA')) app.innerHTML = '<h2>Kurulum eksik: index.html içine Supabase adresini ve anon anahtarını yaz.</h2>';
+else {
+  db = supabase.createClient(URL_, KEY_);
+  const [, page, id] = location.pathname.split('/');
+  Promise.resolve(page=='f' ? fill(id) : page=='r' ? result(id) : page=='admin' ? admin() : home()).catch(fail);
+}
+</script></body></html>
